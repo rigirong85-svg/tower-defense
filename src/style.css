@@ -27,14 +27,15 @@ body {
 }
 
 canvas {
+  touch-action: none;
   max-width: 100%;
   border: 2px solid #2b323b;
   border-radius: 8px;
   cursor: crosshair;
-  touch-action: manipulation;
 }
 
 #controls {
+  max-width: 780px;
   display: flex;
   gap: 12px;
   align-items: center;
@@ -336,4 +337,9 @@ button.primary:hover:not(:disabled) {
   font-size: 14px;
   opacity: 0.8;
   text-align: center;
+}
+
+#zoom {
+  display: flex;
+  gap: 4px;
 }

@@ -1,13 +1,11 @@
 import {
   COLS,
-  HEIGHT,
   KINDS,
   MAX_BUILD,
   MAX_WAVE,
   ROWS,
   TILE,
   TOWERS,
-  WIDTH,
   effectiveSpec,
   type StageDef,
   type TowerKind,
@@ -26,7 +24,7 @@ export const WHITE_SPLIT = 5;
 /** 하얀 풍선이 처음 나오는 웨이브 */
 export const WHITE_FIRST_WAVE = 5;
 
-type Enemy = {
+export type Enemy = {
   kind: EnemyKind;
   x: number;
   y: number;
@@ -39,9 +37,16 @@ type Enemy = {
   slowFactor: number;
 };
 
-type Tower = { col: number; row: number; kind: TowerKind; cooldown: number };
+export type Tower = {
+  col: number;
+  row: number;
+  kind: TowerKind;
+  cooldown: number;
+  /** 마지막으로 쏜 방향(라디안) — 렌더러가 포신을 돌릴 때 씁니다 */
+  angle: number;
+};
 
-type Bullet = {
+export type Bullet = {
   x: number;
   y: number;
   target: Enemy;
@@ -76,7 +81,6 @@ export class Game {
   /** 스테이지가 끝났을 때(승리/패배) 한 번 호출됩니다. */
   onEnd: (result: "won" | "lost") => void = () => {};
 
-  private ctx: CanvasRenderingContext2D;
   readonly stage: StageDef;
   readonly banned: TowerKind | null;
   private specs: Record<TowerKind, TowerSpec>;
@@ -86,13 +90,11 @@ export class Game {
   private decor: { x: number; y: number; r: number }[] = [];
 
   constructor(
-    ctx: CanvasRenderingContext2D,
     stage: StageDef,
     upgrades: Upgrades,
     /** 이 판에서 쓸 수 없는 타워 (하드 모드) */
     banned: TowerKind | null = null,
   ) {
-    this.ctx = ctx;
     this.banned = banned;
     if (banned === this.selected) this.selected = KINDS.find((k) => k !== banned)!;
     this.stage = stage;
@@ -169,6 +171,44 @@ export class Game {
     return queue;
   }
 
+  // ---- 렌더러가 읽는 값들 (게임 상태는 여기서만 바뀝니다) ----
+  get enemyList(): readonly Enemy[] {
+    return this.enemies;
+  }
+  get towerList(): readonly Tower[] {
+    return this.towers;
+  }
+  get bulletList(): readonly Bullet[] {
+    return this.bullets;
+  }
+  get now() {
+    return this.time;
+  }
+  get path(): readonly Vec[] {
+    return this.pathPoints;
+  }
+  isPath(col: number, row: number) {
+    return this.pathTiles.has(`${col},${row}`);
+  }
+  get decorList(): readonly { x: number; y: number; r: number }[] {
+    return this.decor;
+  }
+
+  /** 마우스가 올라간 칸에 지을 수 있으면 미리보기 정보를 돌려줍니다. */
+  preview(): { col: number; row: number; range: number; ok: boolean } | null {
+    if (!this.hover || !this.canBuild(this.hover.col, this.hover.row)) return null;
+    const spec = this.specs[this.selected];
+    return {
+      col: this.hover.col,
+      row: this.hover.row,
+      range: spec.range,
+      ok:
+        this.gold >= spec.cost &&
+        this.selected !== this.banned &&
+        !this.isMaxed(this.selected),
+    };
+  }
+
   /** 지금 지어 둔 해당 종류 타워 수 */
   count(kind: TowerKind) {
     return this.towers.filter((t) => t.kind === kind).length;
@@ -203,7 +243,7 @@ export class Game {
     const spec = TOWERS[this.selected]; // 가격은 업그레이드와 무관
     if (this.gold < spec.cost) return false;
     this.gold -= spec.cost;
-    this.towers.push({ col, row, kind: this.selected, cooldown: 0 });
+    this.towers.push({ col, row, kind: this.selected, cooldown: 0, angle: 0 });
     this.onChange();
     return true;
   }
@@ -279,6 +319,7 @@ export class Game {
         if (preferWhite ? e.kind === "white" : e.seg > best.seg) best = e;
       }
       if (best) {
+        t.angle = Math.atan2(best.y - pos.y, best.x - pos.x);
         this.bullets.push({ x: pos.x, y: pos.y, target: best, kind: t.kind, done: false });
         t.cooldown = spec.cooldown;
       }
@@ -379,92 +420,6 @@ export class Game {
         e.slowFactor = spec.slow;
         e.slowUntil = this.time + 1.5;
       }
-    }
-  }
-
-  draw() {
-    const ctx = this.ctx;
-    ctx.clearRect(0, 0, WIDTH, HEIGHT);
-
-    // 바닥 타일
-    for (let c = 0; c < COLS; c++) {
-      for (let r = 0; r < ROWS; r++) {
-        const t = this.stage.theme;
-        ctx.fillStyle = this.pathTiles.has(`${c},${r}`)
-          ? t.path
-          : (c + r) % 2 === 0
-            ? t.tileA
-            : t.tileB;
-        ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
-      }
-    }
-
-    // 바닥 장식
-    ctx.fillStyle = this.stage.theme.deco;
-    ctx.globalAlpha = 0.55;
-    for (const d of this.decor) {
-      ctx.beginPath();
-      ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-
-    // 설치 미리보기
-    if (this.hover && this.canBuild(this.hover.col, this.hover.row)) {
-      const spec = this.specs[this.selected];
-      const p = center(this.hover.col, this.hover.row);
-      ctx.fillStyle = this.stage.theme.light ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.12)";
-      ctx.fillRect(this.hover.col * TILE, this.hover.row * TILE, TILE, TILE);
-      ctx.strokeStyle =
-        this.gold >= spec.cost
-          ? this.stage.theme.light
-            ? "rgba(0,0,0,0.5)"
-            : "rgba(255,255,255,0.5)"
-          : "rgba(255,80,80,0.7)";
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, spec.range, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    // 타워
-    for (const t of this.towers) {
-      const p = center(t.col, t.row);
-      ctx.fillStyle = this.specs[t.kind].color;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, TILE * 0.32, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "#0b0f14";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    }
-
-    // 적
-    for (const e of this.enemies) {
-      const slowed = this.time < e.slowUntil;
-      const white = e.kind === "white";
-      ctx.fillStyle = white ? "#ffffff" : slowed ? "#7ee3f0" : "#e5534b";
-      ctx.beginPath();
-      ctx.arc(e.x, e.y, white ? 14 : 12, 0, Math.PI * 2);
-      ctx.fill();
-      if (white) {
-        // 밝은 배경에서도 보이도록 어두운 테두리
-        ctx.strokeStyle = "#3b3f45";
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      }
-      // 체력바
-      ctx.fillStyle = "#000";
-      ctx.fillRect(e.x - 14, e.y - 20, 28, 4);
-      ctx.fillStyle = "#3fb950";
-      ctx.fillRect(e.x - 14, e.y - 20, 28 * Math.max(0, e.hp / e.maxHp), 4);
-    }
-
-    // 투사체
-    for (const b of this.bullets) {
-      ctx.fillStyle = this.specs[b.kind].color;
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, 4, 0, Math.PI * 2);
-      ctx.fill();
     }
   }
 }

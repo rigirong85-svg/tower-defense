@@ -1,6 +1,5 @@
 import "./style.css";
 import {
-  HEIGHT,
   KINDS,
   MAX_LEVEL,
   MAX_WAVE,
@@ -10,9 +9,7 @@ import {
   STAGES,
   STATS,
   STAT_LABEL,
-  TILE,
   TOWERS,
-  WIDTH,
   effectiveSpec,
   upgradeCost,
   type StageDef,
@@ -20,6 +17,7 @@ import {
   type TowerKind,
 } from "./config.ts";
 import { Game } from "./game.ts";
+import { View } from "./render3d.ts";
 import * as store from "./save.ts";
 
 const $ = <T extends HTMLElement>(id: string) =>
@@ -212,9 +210,14 @@ $("reset-save").addEventListener("click", () => {
 // ------------------------------------------------------------------
 
 const canvas = $<HTMLCanvasElement>("game");
-canvas.width = WIDTH;
-canvas.height = HEIGHT;
-const ctx = canvas.getContext("2d")!;
+// 3D 그리기는 View가 맡습니다. WebGL을 못 쓰는 환경이면 안내만 띄웁니다.
+let view: View | null = null;
+try {
+  view = new View(canvas);
+} catch {
+  document.getElementById("message")!.textContent =
+    "이 브라우저에서는 3D 그래픽(WebGL)을 쓸 수 없어요.";
+}
 
 const towersEl = $("towers");
 const startBtn = $<HTMLButtonElement>("start-wave");
@@ -232,8 +235,10 @@ let towerButtons = new Map<TowerKind, HTMLButtonElement>();
 function startStage(stage: StageDef) {
   earned = 0;
   firstClear = false;
-  game = new Game(ctx, isHard() ? hardStage(stage) : stage, save.upgrades, bannedKind());
+  game = new Game(isHard() ? hardStage(stage) : stage, save.upgrades, bannedKind());
   game.onChange = renderHud;
+  view?.setStage(game);
+  view?.resetView();
   game.onEnd = (result) => {
     if (result !== "won") return;
     const first = !clearedIds().includes(stage.id);
@@ -358,25 +363,53 @@ $("back").addEventListener("click", () => {
   backToMenu();
 });
 
-function tileAt(e: MouseEvent) {
-  const rect = canvas.getBoundingClientRect();
-  const x = ((e.clientX - rect.left) / rect.width) * WIDTH;
-  const y = ((e.clientY - rect.top) / rect.height) * HEIGHT;
-  return { col: Math.floor(x / TILE), row: Math.floor(y / TILE) };
-}
+// 드래그로 화면 이동 (조금이라도 끌었으면 클릭으로 치지 않음)
+let drag: { x: number; y: number; moved: number } | null = null;
 
-canvas.addEventListener("click", (e) => {
-  const { col, row } = tileAt(e);
-  if (game?.build(col, row) && !isHard()) {
+canvas.addEventListener("pointerdown", (e) => {
+  drag = { x: e.clientX, y: e.clientY, moved: 0 };
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener("pointerup", (e) => {
+  const wasDrag = drag !== null && drag.moved > 5;
+  drag = null;
+  if (wasDrag) return;
+  const tile = view?.pick(e.clientX, e.clientY);
+  if (!tile) return;
+  if (game?.build(tile.col, tile.row) && !isHard()) {
     // 일반 모드에서 가장 많이 쓴 타워를 하드 모드 금지 대상으로 삼기 위해 센다.
     save.buildCounts[game.selected]++;
     store.write(save);
   }
 });
-canvas.addEventListener("mousemove", (e) => {
-  const { col, row } = tileAt(e);
-  game?.setHover(col, row);
+canvas.addEventListener("pointermove", (e) => {
+  if (drag) {
+    const dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+    drag.moved += Math.abs(dx) + Math.abs(dy);
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    if (drag.moved > 5) view?.pan(dx, dy);
+  }
+  const tile = view?.pick(e.clientX, e.clientY);
+  game?.setHover(tile?.col ?? null, tile?.row ?? null);
 });
+
+// 마우스 휠로 확대/축소
+canvas.addEventListener(
+  "wheel",
+  (e) => {
+    e.preventDefault();
+    view?.zoomBy(e.deltaY < 0 ? 1.15 : 1 / 1.15, e); // 마우스 위치 기준
+  },
+  { passive: false },
+);
+
+$("zoom-in").addEventListener("click", () => view?.zoomBy(1.3));
+$("zoom-out").addEventListener("click", () => view?.zoomBy(1 / 1.3));
+$("rotate-left").addEventListener("click", () => view?.rotateBy(-1));
+$("rotate-right").addEventListener("click", () => view?.rotateBy(1));
+$("zoom-reset").addEventListener("click", () => view?.resetView());
 canvas.addEventListener("mouseleave", () => game?.setHover(null, null));
 
 let last = performance.now();
@@ -388,7 +421,7 @@ function loop(now: number) {
     // 배속은 시간 간격을 키우지 않고 업데이트를 여러 번 돌려서 처리합니다.
     for (let i = 0; i < speed; i++) game.update(dt);
     remainingEl.textContent = String(game.remaining);
-    game.draw();
+    view?.render(game, dt * speed);
   }
   requestAnimationFrame(loop);
 }
@@ -398,6 +431,8 @@ requestAnimationFrame(loop);
 
 // 관리자 패널은 로컬 개발 서버(npm run dev)에서만 나타납니다.
 if (import.meta.env.DEV) {
+  // 브라우저 콘솔/자동 테스트에서 게임 상태를 들여다볼 수 있게 노출 (배포 빌드에는 없음)
+  Object.defineProperty(window, "__td", { get: () => ({ game, view }) });
   void import("./admin.ts").then((m) =>
     m.initAdmin({
       startStage,
