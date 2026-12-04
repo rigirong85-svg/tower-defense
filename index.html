@@ -8,19 +8,61 @@
   </head>
   <body>
     <div id="app">
-      <header id="hud">
-        <span>❤️ <b id="lives">0</b></span>
-        <span>💰 <b id="gold">0</b></span>
-        <span>🌊 <b id="wave">0</b> / <b id="max-wave">0</b></span>
-        <span>👾 남은 적 <b id="remaining">0</b></span>
-      </header>
-      <canvas id="game"></canvas>
-      <div id="controls">
-        <div id="towers"></div>
-        <button id="start-wave">웨이브 시작</button>
-        <button id="speed">⏩ 2배속</button>
-      </div>
-      <p id="message"></p>
+      <!-- 시작 화면: 지금 도전할 스테이지 하나만 보여줍니다 -->
+      <main id="menu">
+        <h1>타워 디펜스</h1>
+        <p class="gems">💎 <b id="menu-gems">0</b></p>
+        <p id="mode-info" class="mode-info"></p>
+        <p id="next-info"></p>
+        <div class="menu-actions">
+          <button id="start-stage" class="primary"></button>
+          <button id="open-shop">상점</button>
+        </div>
+        <button id="toggle-mode" hidden></button>
+        <button id="reset-save" class="link">진행 상황 초기화</button>
+      </main>
+
+      <!-- 상점: 클리어 보상 확인 + 타워 업그레이드 -->
+      <main id="shop" hidden>
+        <div id="reward-banner" class="banner" hidden></div>
+        <header class="menu-head">
+          <h2>상점 <small>(💎로 구매 · 모든 스테이지에 적용)</small></h2>
+          <span class="gems">💎 <b id="gems">0</b></span>
+        </header>
+        <div id="upgrades" class="upgrade-grid"></div>
+        <button id="shop-next" class="primary"></button>
+      </main>
+
+      <!-- 엔딩: 마지막 스테이지를 처음 클리어했을 때 -->
+      <main id="ending" hidden>
+        <h1 id="ending-title">🏆 게임 클리어!</h1>
+        <p id="ending-text">스테이지 5개를 모두 막아냈어요. 수고하셨습니다!</p>
+        <p id="ending-reward"></p>
+        <div class="menu-actions">
+          <button id="ending-hard" class="primary" hidden>🔥 하드 모드 도전</button>
+          <button id="ending-shop">상점 보기</button>
+          <button id="ending-menu">처음 화면으로</button>
+        </div>
+      </main>
+
+      <!-- 플레이 화면 -->
+      <main id="play" hidden>
+        <header id="hud">
+          <span id="stage-name"></span>
+          <span>❤️ <b id="lives">0</b></span>
+          <span>💰 <b id="gold">0</b></span>
+          <span>🌊 <b id="wave">0</b> / <b id="max-wave">0</b></span>
+          <span>👾 남은 적 <b id="remaining">0</b></span>
+        </header>
+        <canvas id="game"></canvas>
+        <div id="controls">
+          <div id="towers"></div>
+          <button id="start-wave">웨이브 시작</button>
+          <div id="speeds"></div>
+          <button id="back">메뉴로</button>
+        </div>
+        <p id="message"></p>
+      </main>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

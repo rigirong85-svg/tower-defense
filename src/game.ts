@@ -1,15 +1,17 @@
 import {
   COLS,
   HEIGHT,
+  KINDS,
   MAX_WAVE,
   ROWS,
-  START_GOLD,
-  START_LIVES,
   TILE,
   TOWERS,
-  WAYPOINTS,
   WIDTH,
+  effectiveSpec,
+  type StageDef,
   type TowerKind,
+  type TowerSpec,
+  type Upgrades,
 } from "./config.ts";
 
 type Vec = { x: number; y: number };
@@ -43,23 +45,9 @@ const center = (col: number, row: number): Vec => ({
   y: row * TILE + TILE / 2,
 });
 
-const pathPoints: Vec[] = WAYPOINTS.map(([c, r]) => center(c, r));
-
-/** 경로가 지나가는 타일 집합 (여기엔 타워를 못 짓습니다). */
-const pathTiles = new Set<string>();
-for (let i = 0; i < WAYPOINTS.length - 1; i++) {
-  const [c1, r1] = WAYPOINTS[i];
-  const [c2, r2] = WAYPOINTS[i + 1];
-  for (let c = Math.min(c1, c2); c <= Math.max(c1, c2); c++) {
-    for (let r = Math.min(r1, r2); r <= Math.max(r1, r2); r++) {
-      pathTiles.add(`${c},${r}`);
-    }
-  }
-}
-
 export class Game {
-  lives = START_LIVES;
-  gold = START_GOLD;
+  lives: number;
+  gold: number;
   wave = 0;
   state: State = "idle";
   selected: TowerKind = "arrow";
@@ -73,29 +61,86 @@ export class Game {
   private hover: { col: number; row: number } | null = null;
 
   onChange: () => void = () => {};
+  /** 스테이지가 끝났을 때(승리/패배) 한 번 호출됩니다. */
+  onEnd: (result: "won" | "lost") => void = () => {};
 
   private ctx: CanvasRenderingContext2D;
+  readonly stage: StageDef;
+  readonly banned: TowerKind | null;
+  private specs: Record<TowerKind, TowerSpec>;
+  private pathPoints: Vec[];
+  private pathTiles = new Set<string>();
+  /** 스테이지 분위기를 내는 바닥 장식 (스테이지마다 항상 같은 배치) */
+  private decor: { x: number; y: number; r: number }[] = [];
 
-  constructor(ctx: CanvasRenderingContext2D) {
+  constructor(
+    ctx: CanvasRenderingContext2D,
+    stage: StageDef,
+    upgrades: Upgrades,
+    /** 이 판에서 쓸 수 없는 타워 (하드 모드) */
+    banned: TowerKind | null = null,
+  ) {
     this.ctx = ctx;
+    this.banned = banned;
+    if (banned === this.selected) this.selected = KINDS.find((k) => k !== banned)!;
+    this.stage = stage;
+    this.lives = stage.startLives;
+    this.gold = stage.startGold;
+    this.specs = Object.fromEntries(
+      KINDS.map((k) => [k, effectiveSpec(k, upgrades[k])]),
+    ) as Record<TowerKind, TowerSpec>;
+
+    const wp = stage.waypoints;
+    this.pathPoints = wp.map(([c, r]) => center(c, r));
+    for (let i = 0; i < wp.length - 1; i++) {
+      const [c1, r1] = wp[i];
+      const [c2, r2] = wp[i + 1];
+      for (let c = Math.min(c1, c2); c <= Math.max(c1, c2); c++) {
+        for (let r = Math.min(r1, r2); r <= Math.max(r1, r2); r++) {
+          this.pathTiles.add(`${c},${r}`);
+        }
+      }
+    }
+    this.makeDecor();
   }
 
-  reset() {
-    this.lives = START_LIVES;
-    this.gold = START_GOLD;
-    this.wave = 0;
-    this.state = "idle";
-    this.enemies = [];
-    this.towers = [];
-    this.bullets = [];
-    this.spawnQueue = 0;
+  private makeDecor() {
+    // 시드 고정 난수: 같은 스테이지는 매번 같은 모양
+    let seed = this.stage.id * 9973;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 2 ** 32;
+    };
+    for (let c = 0; c < COLS; c++) {
+      for (let r = 0; r < ROWS; r++) {
+        if (this.pathTiles.has(`${c},${r}`)) continue;
+        const n = Math.floor(rand() * 3); // 칸마다 0~2개
+        for (let i = 0; i < n; i++) {
+          this.decor.push({
+            x: c * TILE + 6 + rand() * (TILE - 12),
+            y: r * TILE + 6 + rand() * (TILE - 12),
+            r: 1.5 + rand() * 2,
+          });
+        }
+      }
+    }
+  }
+
+  /** 업그레이드가 반영된 능력치 */
+  spec(kind: TowerKind): TowerSpec {
+    return this.specs[kind];
+  }
+
+  private end(result: "won" | "lost") {
+    this.state = result;
     this.onChange();
+    this.onEnd(result);
   }
 
   startWave() {
     if (this.state !== "idle") return;
     this.wave++;
-    this.spawnQueue = 6 + this.wave * 3;
+    this.spawnQueue = Math.round((6 + this.wave * 3) * this.stage.countMul);
     this.spawnTimer = 0;
     this.state = "wave";
     this.onChange();
@@ -114,8 +159,9 @@ export class Game {
   build(col: number, row: number): boolean {
     if (this.state === "won" || this.state === "lost") return false;
     if (col < 0 || row < 0 || col >= COLS || row >= ROWS) return false;
+    if (this.selected === this.banned) return false;
     if (!this.canBuild(col, row)) return false;
-    const spec = TOWERS[this.selected];
+    const spec = TOWERS[this.selected]; // 가격은 업그레이드와 무관
     if (this.gold < spec.cost) return false;
     this.gold -= spec.cost;
     this.towers.push({ col, row, kind: this.selected, cooldown: 0 });
@@ -125,7 +171,7 @@ export class Game {
 
   private canBuild(col: number, row: number) {
     return (
-      !pathTiles.has(`${col},${row}`) &&
+      !this.pathTiles.has(`${col},${row}`) &&
       !this.towers.some((t) => t.col === col && t.row === row)
     );
   }
@@ -146,7 +192,7 @@ export class Game {
 
     // 적 이동
     for (const e of this.enemies) {
-      const target = pathPoints[e.seg + 1];
+      const target = this.pathPoints[e.seg + 1];
       const slowed = this.time < e.slowUntil ? e.slowFactor : 0;
       const step = e.speed * (1 - slowed) * dt;
       const dx = target.x - e.x;
@@ -163,15 +209,14 @@ export class Game {
     }
 
     // 끝까지 도달한 적: 생명 감소
-    const reached = this.enemies.filter((e) => e.seg >= pathPoints.length - 1);
+    const reached = this.enemies.filter((e) => e.seg >= this.pathPoints.length - 1);
     if (reached.length > 0) {
       this.lives -= reached.length;
-      this.enemies = this.enemies.filter((e) => e.seg < pathPoints.length - 1);
+      this.enemies = this.enemies.filter((e) => e.seg < this.pathPoints.length - 1);
       this.onChange();
       if (this.lives <= 0) {
         this.lives = 0;
-        this.state = "lost";
-        this.onChange();
+        this.end("lost");
         return;
       }
     }
@@ -180,7 +225,7 @@ export class Game {
     for (const t of this.towers) {
       t.cooldown -= dt;
       if (t.cooldown > 0) continue;
-      const spec = TOWERS[t.kind];
+      const spec = this.specs[t.kind];
       const pos = center(t.col, t.row);
       // 경로에서 가장 앞서간 적을 우선 공격
       let best: Enemy | null = null;
@@ -221,23 +266,23 @@ export class Game {
     // 웨이브 종료
     if (this.state === "wave" && this.spawnQueue === 0 && this.enemies.length === 0) {
       if (this.wave >= MAX_WAVE) {
-        this.state = "won";
-      } else {
-        this.gold += 20 + this.wave * 5;
-        this.state = "idle";
+        this.end("won");
+        return;
       }
+      this.gold += 20 + this.wave * 5;
+      this.state = "idle";
       this.onChange();
     }
   }
 
   private spawnEnemy() {
-    const hp = 30 + this.wave * 18 + this.wave * this.wave * 2;
+    const hp = Math.round((30 + this.wave * 18 + this.wave * this.wave * 2) * this.stage.hpMul);
     this.enemies.push({
-      x: pathPoints[0].x,
-      y: pathPoints[0].y,
+      x: this.pathPoints[0].x,
+      y: this.pathPoints[0].y,
       hp,
       maxHp: hp,
-      speed: 55 + this.wave * 3,
+      speed: (55 + this.wave * 3) * this.stage.speedMul,
       reward: 5 + Math.floor(this.wave / 2),
       seg: 0,
       slowUntil: 0,
@@ -246,7 +291,7 @@ export class Game {
   }
 
   private hit(b: Bullet) {
-    const spec = TOWERS[b.kind];
+    const spec = this.specs[b.kind];
     const victims =
       spec.splash > 0
         ? this.enemies.filter(
@@ -269,22 +314,38 @@ export class Game {
     // 바닥 타일
     for (let c = 0; c < COLS; c++) {
       for (let r = 0; r < ROWS; r++) {
-        ctx.fillStyle = pathTiles.has(`${c},${r}`)
-          ? "#5b4a32"
+        const t = this.stage.theme;
+        ctx.fillStyle = this.pathTiles.has(`${c},${r}`)
+          ? t.path
           : (c + r) % 2 === 0
-            ? "#1f3a2a"
-            : "#1b3326";
+            ? t.tileA
+            : t.tileB;
         ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
       }
     }
 
+    // 바닥 장식
+    ctx.fillStyle = this.stage.theme.deco;
+    ctx.globalAlpha = 0.55;
+    for (const d of this.decor) {
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
     // 설치 미리보기
     if (this.hover && this.canBuild(this.hover.col, this.hover.row)) {
-      const spec = TOWERS[this.selected];
+      const spec = this.specs[this.selected];
       const p = center(this.hover.col, this.hover.row);
-      ctx.fillStyle = "rgba(255,255,255,0.12)";
+      ctx.fillStyle = this.stage.theme.light ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.12)";
       ctx.fillRect(this.hover.col * TILE, this.hover.row * TILE, TILE, TILE);
-      ctx.strokeStyle = this.gold >= spec.cost ? "rgba(255,255,255,0.5)" : "rgba(255,80,80,0.6)";
+      ctx.strokeStyle =
+        this.gold >= spec.cost
+          ? this.stage.theme.light
+            ? "rgba(0,0,0,0.5)"
+            : "rgba(255,255,255,0.5)"
+          : "rgba(255,80,80,0.7)";
       ctx.beginPath();
       ctx.arc(p.x, p.y, spec.range, 0, Math.PI * 2);
       ctx.stroke();
@@ -293,7 +354,7 @@ export class Game {
     // 타워
     for (const t of this.towers) {
       const p = center(t.col, t.row);
-      ctx.fillStyle = TOWERS[t.kind].color;
+      ctx.fillStyle = this.specs[t.kind].color;
       ctx.beginPath();
       ctx.arc(p.x, p.y, TILE * 0.32, 0, Math.PI * 2);
       ctx.fill();
@@ -318,7 +379,7 @@ export class Game {
 
     // 투사체
     for (const b of this.bullets) {
-      ctx.fillStyle = TOWERS[b.kind].color;
+      ctx.fillStyle = this.specs[b.kind].color;
       ctx.beginPath();
       ctx.arc(b.x, b.y, 4, 0, Math.PI * 2);
       ctx.fill();

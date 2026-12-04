@@ -87,3 +87,245 @@ button.selected {
   font-size: 18px;
   font-weight: 600;
 }
+
+[hidden] {
+  display: none !important;
+}
+
+#menu,
+#play {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+#menu {
+  width: min(760px, 100%);
+  align-items: stretch;
+  gap: 20px;
+}
+
+.menu-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.menu-head h1 {
+  margin: 0;
+  font-size: 28px;
+}
+
+.gems {
+  font-size: 20px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #1c222a;
+  border: 1px solid #3a434e;
+}
+
+#menu h2 {
+  margin: 0 0 10px;
+  font-size: 18px;
+}
+
+#menu h2 small {
+  font-weight: 400;
+  opacity: 0.6;
+  font-size: 13px;
+}
+
+.upgrade-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 10px;
+}
+
+.upgrade-card {
+  border: 1px solid #2b323b;
+  border-radius: 8px;
+  padding: 12px;
+  background: #161b22;
+}
+
+.upgrade-card h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.upgrade-row {
+  display: grid;
+  grid-template-columns: 70px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 14px;
+}
+
+.upgrade-row .value {
+  opacity: 0.75;
+}
+
+.upgrade-row button {
+  padding: 4px 10px;
+  min-width: 72px;
+}
+
+button.link {
+  background: none;
+  border: none;
+  opacity: 0.5;
+  text-decoration: underline;
+  align-self: center;
+}
+
+#hud {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 20px;
+}
+
+#stage-name {
+  font-weight: 700;
+}
+
+#menu {
+  align-items: center;
+  text-align: center;
+  padding-top: 12vh;
+}
+
+#menu h1 {
+  margin: 0;
+  font-size: 36px;
+}
+
+#menu p {
+  margin: 0;
+}
+
+#next-info {
+  font-size: 18px;
+}
+
+.menu-actions {
+  display: flex;
+  gap: 10px;
+}
+
+#shop {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(760px, 100%);
+}
+
+#shop h2 {
+  margin: 0;
+}
+
+.banner {
+  text-align: center;
+  font-size: 20px;
+  font-weight: 700;
+  padding: 16px;
+  border-radius: 10px;
+  background: #1d2f45;
+  border: 1px solid #58a6ff;
+}
+
+button.primary {
+  background: #238636;
+  border-color: #2ea043;
+  padding: 12px 22px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+button.primary:hover:not(:disabled) {
+  background: #2ea043;
+}
+
+#speeds {
+  display: flex;
+  gap: 4px;
+}
+
+#ending {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  padding-top: 12vh;
+}
+
+#ending h1 {
+  margin: 0;
+  font-size: 36px;
+}
+
+#ending p {
+  margin: 0;
+  font-size: 18px;
+}
+
+/* 개발용 관리자 패널 (배포 빌드에는 포함되지 않음) */
+#admin {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  z-index: 100;
+}
+
+#admin-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #f0883e;
+  border-radius: 8px;
+  background: #161b22;
+  font-size: 14px;
+}
+
+.admin-row {
+  display: flex;
+  gap: 6px;
+}
+
+#admin-toggle {
+  border-color: #f0883e;
+}
+
+.mode-info {
+  font-weight: 700;
+}
+
+.mode-info.hard {
+  color: #ff7b5c;
+}
+
+#ending-hard {
+  background: #b62324;
+  border-color: #f85149;
+}
+
+#ending-hard:hover:not(:disabled) {
+  background: #d12f30;
+}
