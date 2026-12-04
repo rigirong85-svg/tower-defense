@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>타워 디펜스</title>
+  </head>
+  <body>
+    <div id="app">
+      <header id="hud">
+        <span>❤️ <b id="lives">0</b></span>
+        <span>💰 <b id="gold">0</b></span>
+        <span>🌊 <b id="wave">0</b> / <b id="max-wave">0</b></span>
+        <span>👾 남은 적 <b id="remaining">0</b></span>
+      </header>
+      <canvas id="game"></canvas>
+      <div id="controls">
+        <div id="towers"></div>
+        <button id="start-wave">웨이브 시작</button>
+        <button id="speed">⏩ 2배속</button>
+      </div>
+      <p id="message"></p>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
