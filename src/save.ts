@@ -46,7 +46,8 @@ export function load(): Save {
       if (typeof c === "number" && c >= 0) save.buildCounts[k] = Math.floor(c);
     }
     const banned = data.hard?.banned;
-    if (banned && KINDS.includes(banned)) save.hard.banned = banned;
+    // 대포탑은 하얀 풍선 때문에 금지할 수 없습니다 (이전 버전 저장값 보정).
+    if (banned && banned !== "cannon" && KINDS.includes(banned)) save.hard.banned = banned;
     save.hard.cleared = ids(data.hard?.cleared);
     // 하드 모드는 일반 모드를 끝까지 깬 뒤에만 열립니다.
     if (data.mode === "hard" && save.hard.banned) save.mode = "hard";

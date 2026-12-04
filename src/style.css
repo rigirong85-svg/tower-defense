@@ -329,3 +329,11 @@ button.primary:hover:not(:disabled) {
 #ending-hard:hover:not(:disabled) {
   background: #d12f30;
 }
+
+#legend {
+  margin: 0;
+  max-width: 760px;
+  font-size: 14px;
+  opacity: 0.8;
+  text-align: center;
+}

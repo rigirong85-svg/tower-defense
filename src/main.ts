@@ -62,9 +62,13 @@ const clearedIds = () => (isHard() ? save.hard.cleared : save.cleared);
 const hardUnlocked = () => save.cleared.includes(STAGES.length);
 const bannedKind = () => (isHard() ? save.hard.banned : null);
 
-/** 일반 모드에서 가장 많이 지은 타워 (동률이면 먼저 나온 타워) */
+/**
+ * 일반 모드에서 가장 많이 지은 타워 (동률이면 먼저 나온 타워).
+ * 대포탑은 하얀 풍선을 터트릴 유일한 수단이라 금지 대상에서 제외합니다.
+ */
 function mostUsedKind(): TowerKind {
-  return KINDS.reduce((best, k) => (save.buildCounts[k] > save.buildCounts[best] ? k : best), KINDS[0]);
+  const candidates = KINDS.filter((k) => k !== "cannon");
+  return candidates.reduce((best, k) => (save.buildCounts[k] > save.buildCounts[best] ? k : best), candidates[0]);
 }
 
 function rewardFor(stage: StageDef, first: boolean) {
@@ -276,7 +280,11 @@ function renderHud() {
 
   for (const [kind, btn] of towerButtons) {
     btn.classList.toggle("selected", game.selected === kind);
-    btn.disabled = game.banned === kind || game.gold < TOWERS[kind].cost;
+    const limit = game.limit(kind);
+    btn.textContent =
+      `${game.banned === kind ? "🚫 " : ""}${TOWERS[kind].name} (${TOWERS[kind].cost})` +
+      (limit !== null ? ` ${game.count(kind)}/${limit}` : "");
+    btn.disabled = game.banned === kind || game.isMaxed(kind) || game.gold < TOWERS[kind].cost;
   }
 
   if (game.state === "won") {

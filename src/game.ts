@@ -2,6 +2,7 @@ import {
   COLS,
   HEIGHT,
   KINDS,
+  MAX_BUILD,
   MAX_WAVE,
   ROWS,
   TILE,
@@ -16,7 +17,17 @@ import {
 
 type Vec = { x: number; y: number };
 
+/** white: 하얀 풍선 — 대포탑으로만 터지고, 터지면 일반 풍선 5개로 쪼개집니다. */
+export type EnemyKind = "normal" | "white";
+
+/** 하얀 풍선이 터질 때 나오는 일반 풍선 수 */
+export const WHITE_SPLIT = 5;
+
+/** 하얀 풍선이 처음 나오는 웨이브 */
+export const WHITE_FIRST_WAVE = 5;
+
 type Enemy = {
+  kind: EnemyKind;
   x: number;
   y: number;
   hp: number;
@@ -55,7 +66,8 @@ export class Game {
   private enemies: Enemy[] = [];
   private towers: Tower[] = [];
   private bullets: Bullet[] = [];
-  private spawnQueue = 0;
+  /** 아직 등장하지 않은 적들 (앞에서부터 나옵니다) */
+  private spawnQueue: EnemyKind[] = [];
   private spawnTimer = 0;
   private time = 0;
   private hover: { col: number; row: number } | null = null;
@@ -140,15 +152,41 @@ export class Game {
   startWave() {
     if (this.state !== "idle") return;
     this.wave++;
-    this.spawnQueue = Math.round((6 + this.wave * 3) * this.stage.countMul);
+    this.spawnQueue = this.buildQueue();
     this.spawnTimer = 0;
     this.state = "wave";
     this.onChange();
   }
 
+  /** 웨이브의 등장 순서: 일반 풍선 사이에 하얀 풍선을 고르게 섞습니다. */
+  private buildQueue(): EnemyKind[] {
+    const total = Math.round((6 + this.wave * 3) * this.stage.countMul);
+    const whites = this.wave < WHITE_FIRST_WAVE ? 0 : 1 + Math.floor((this.wave - WHITE_FIRST_WAVE) / 3);
+    const queue = new Array<EnemyKind>(total).fill("normal");
+    for (let i = 0; i < whites; i++) {
+      queue[Math.floor(((i + 1) * total) / (whites + 1))] = "white";
+    }
+    return queue;
+  }
+
+  /** 지금 지어 둔 해당 종류 타워 수 */
+  count(kind: TowerKind) {
+    return this.towers.filter((t) => t.kind === kind).length;
+  }
+
+  /** 개수 제한이 있는 타워인지, 이미 한도까지 지었는지 */
+  limit(kind: TowerKind) {
+    return MAX_BUILD[kind] ?? null;
+  }
+
+  isMaxed(kind: TowerKind) {
+    const max = MAX_BUILD[kind];
+    return max !== undefined && this.count(kind) >= max;
+  }
+
   /** 이번 웨이브에서 아직 막아야 할 적 수 (미등장 + 필드 위). */
   get remaining() {
-    return this.spawnQueue + this.enemies.length;
+    return this.spawnQueue.length + this.enemies.length;
   }
 
   setHover(col: number | null, row: number | null) {
@@ -160,6 +198,7 @@ export class Game {
     if (this.state === "won" || this.state === "lost") return false;
     if (col < 0 || row < 0 || col >= COLS || row >= ROWS) return false;
     if (this.selected === this.banned) return false;
+    if (this.isMaxed(this.selected)) return false;
     if (!this.canBuild(col, row)) return false;
     const spec = TOWERS[this.selected]; // 가격은 업그레이드와 무관
     if (this.gold < spec.cost) return false;
@@ -181,11 +220,10 @@ export class Game {
     this.time += dt;
 
     // 적 생성
-    if (this.spawnQueue > 0) {
+    if (this.spawnQueue.length > 0) {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0) {
-        this.spawnEnemy();
-        this.spawnQueue--;
+        this.spawnEnemy(this.spawnQueue.shift()!);
         this.spawnTimer = Math.max(0.35, 1 - this.wave * 0.05);
       }
     }
@@ -211,7 +249,8 @@ export class Game {
     // 끝까지 도달한 적: 생명 감소
     const reached = this.enemies.filter((e) => e.seg >= this.pathPoints.length - 1);
     if (reached.length > 0) {
-      this.lives -= reached.length;
+      // 하얀 풍선이 새면 쪼개졌을 때의 풍선 수만큼 생명을 잃는다.
+      this.lives -= reached.reduce((sum, e) => sum + (e.kind === "white" ? WHITE_SPLIT : 1), 0);
       this.enemies = this.enemies.filter((e) => e.seg < this.pathPoints.length - 1);
       this.onChange();
       if (this.lives <= 0) {
@@ -227,11 +266,17 @@ export class Game {
       if (t.cooldown > 0) continue;
       const spec = this.specs[t.kind];
       const pos = center(t.col, t.row);
-      // 경로에서 가장 앞서간 적을 우선 공격
+      // 기본: 경로에서 가장 앞서간 적. 대포탑은 사거리 안의 하얀 풍선을 1순위로 노린다.
       let best: Enemy | null = null;
       for (const e of this.enemies) {
+        if (e.kind === "white" && t.kind !== "cannon") continue; // 대포탑만 공격 가능
         if (Math.hypot(e.x - pos.x, e.y - pos.y) > spec.range) continue;
-        if (!best || e.seg > best.seg) best = e;
+        if (!best) {
+          best = e;
+          continue;
+        }
+        const preferWhite = t.kind === "cannon" && e.kind !== best.kind;
+        if (preferWhite ? e.kind === "white" : e.seg > best.seg) best = e;
       }
       if (best) {
         this.bullets.push({ x: pos.x, y: pos.y, target: best, kind: t.kind, done: false });
@@ -260,11 +305,13 @@ export class Game {
     if (dead.length > 0) {
       for (const e of dead) this.gold += e.reward;
       this.enemies = this.enemies.filter((e) => e.hp > 0);
+      // 하얀 풍선은 터진 자리에서 일반 풍선 5개로 쪼개집니다.
+      for (const e of dead) if (e.kind === "white") this.split(e);
       this.onChange();
     }
 
     // 웨이브 종료
-    if (this.state === "wave" && this.spawnQueue === 0 && this.enemies.length === 0) {
+    if (this.state === "wave" && this.spawnQueue.length === 0 && this.enemies.length === 0) {
       if (this.wave >= MAX_WAVE) {
         this.end("won");
         return;
@@ -275,19 +322,47 @@ export class Game {
     }
   }
 
-  private spawnEnemy() {
-    const hp = Math.round((30 + this.wave * 18 + this.wave * this.wave * 2) * this.stage.hpMul);
+  private normalHp() {
+    return Math.round((30 + this.wave * 18 + this.wave * this.wave * 2) * this.stage.hpMul);
+  }
+
+  private spawnEnemy(kind: EnemyKind) {
+    // 하얀 풍선 자체는 약하지만, 터지면 일반 풍선 5개가 나온다.
+    const hp = kind === "white" ? Math.round(this.normalHp() * 0.6) : this.normalHp();
     this.enemies.push({
+      kind,
       x: this.pathPoints[0].x,
       y: this.pathPoints[0].y,
       hp,
       maxHp: hp,
       speed: (55 + this.wave * 3) * this.stage.speedMul,
-      reward: 5 + Math.floor(this.wave / 2),
+      reward: (5 + Math.floor(this.wave / 2)) * (kind === "white" ? 2 : 1),
       seg: 0,
       slowUntil: 0,
       slowFactor: 0,
     });
+  }
+
+  /** 하얀 풍선이 터진 그 자리에서 일반 풍선 WHITE_SPLIT개를 만듭니다. */
+  private split(parent: Enemy) {
+    const hp = this.normalHp();
+    const baseSpeed = (55 + this.wave * 3) * this.stage.speedMul;
+    for (let i = 0; i < WHITE_SPLIT; i++) {
+      this.enemies.push({
+        kind: "normal",
+        // 같은 자리에서 시작하되, 겹쳐 보이지 않게 살짝 흩어 놓습니다.
+        x: parent.x + (i - (WHITE_SPLIT - 1) / 2) * 3,
+        y: parent.y + (i % 2 === 0 ? -3 : 3),
+        hp,
+        maxHp: hp,
+        // 속도를 조금씩 달리해서 시간이 지나면 자연스럽게 퍼집니다.
+        speed: baseSpeed * (0.94 + i * 0.03),
+        reward: 5 + Math.floor(this.wave / 2),
+        seg: parent.seg,
+        slowUntil: 0,
+        slowFactor: 0,
+      });
+    }
   }
 
   private hit(b: Bullet) {
@@ -366,10 +441,17 @@ export class Game {
     // 적
     for (const e of this.enemies) {
       const slowed = this.time < e.slowUntil;
-      ctx.fillStyle = slowed ? "#7ee3f0" : "#e5534b";
+      const white = e.kind === "white";
+      ctx.fillStyle = white ? "#ffffff" : slowed ? "#7ee3f0" : "#e5534b";
       ctx.beginPath();
-      ctx.arc(e.x, e.y, 12, 0, Math.PI * 2);
+      ctx.arc(e.x, e.y, white ? 14 : 12, 0, Math.PI * 2);
       ctx.fill();
+      if (white) {
+        // 밝은 배경에서도 보이도록 어두운 테두리
+        ctx.strokeStyle = "#3b3f45";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
       // 체력바
       ctx.fillStyle = "#000";
       ctx.fillRect(e.x - 14, e.y - 20, 28, 4);

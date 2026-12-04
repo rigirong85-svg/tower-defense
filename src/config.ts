@@ -35,7 +35,7 @@ export type StageDef = {
 export const REPLAY_RATE = 0.5;
 
 /** 하드 모드: 금지 타워에 더해 적도 강해집니다. */
-export const HARD = { hp: 1.5, speed: 1.08, count: 1.2, rewardMul: 1.5 };
+export const HARD = { hp: 1.3, speed: 1.05, count: 1.1, rewardMul: 1.5 };
 
 export function hardStage(stage: StageDef): StageDef {
   return {
@@ -71,6 +71,9 @@ export const STAGES: StageDef[] = [
 
 export type TowerKind = "arrow" | "cannon" | "frost" | "laser";
 
+/** 동시에 지을 수 있는 최대 개수 (적혀 있지 않은 타워는 제한 없음) */
+export const MAX_BUILD: Partial<Record<TowerKind, number>> = { cannon: 5 };
+
 export type TowerSpec = {
   name: string;
   cost: number;
@@ -84,7 +87,7 @@ export type TowerSpec = {
 
 export const TOWERS: Record<TowerKind, TowerSpec> = {
   arrow: { name: "화살탑", cost: 50, range: 120, cooldown: 0.5, damage: 12, splash: 0, slow: 0, color: "#58a6ff" },
-  cannon: { name: "대포탑", cost: 100, range: 110, cooldown: 1.2, damage: 30, splash: 55, slow: 0, color: "#f0883e" },
+  cannon: { name: "대포탑", cost: 75, range: 110, cooldown: 1.2, damage: 36, splash: 55, slow: 0, color: "#f0883e" },
   // 화살탑 기준: 사거리 2배, 가격 3배, 공격력 1.5배
   laser: { name: "레이저탑", cost: 150, range: 240, cooldown: 0.25, damage: 18, splash: 0, slow: 0, color: "#d2a8ff" },
   frost: { name: "냉기탑", cost: 60, range: 100, cooldown: 0.7, damage: 8, splash: 0, slow: 0.5, color: "#7ee3f0" },
